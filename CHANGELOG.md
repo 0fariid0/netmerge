@@ -5,6 +5,11 @@ entry here before pushing a version tag.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+
+- One automatic Windows tray policy balances capacity and load and keeps routing with a single adapter.
+- New TCP connections start a second adapter after a 400 ms delay when the preferred path is slow. The first successful handshake wins.
+
 ## [1.2.5] - 2026-11-25
 
 - Give Game mode a separate bulk route whenever a link outside the game session has spare capacity.

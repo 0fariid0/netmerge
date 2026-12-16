@@ -10,33 +10,9 @@ The upstream MIT license and third-party notices are included.
 Start `net-merge-tray.exe` and approve the Windows admin prompt. Use the notification area icon to open the menu.
 The menu shows link traffic, per-adapter caps, language settings and distribution controls.
 
-- **Smart (weighted)** balances new flows using separately estimated download/upload capacities, traffic mix, current load, and adapter caps.
-- **Round robin** gives each healthy link a turn for new TCP and UDP flows, regardless of speed. Unavailable adapters are skipped without resetting the rotation.
-- **Game mode** routes new native UDP flows over the healthy adapter with the best probe latency, jitter,
-  and recent failure rate. It sends other new connections to another link when there is spare capacity
-  and automatically paces bulk traffic that shares the game link.
-  This is UDP classification by destination port, so calls may also be prioritized. DNS and the common
-  HTTPS/QUIC port follow bulk routing. The latency shown in the menu is measured to public probe endpoints.
-- **Fast download** prioritizes the highest measured download capacity. When that link approaches saturation,
-  another link can receive new connections if it has useful spare download capacity. Before learning capacity,
-  it uses recent assignments and download load to distribute samples.
+Windows tray mode selects routes automatically and continues with a single working adapter. Older saved mode choices are ignored. New connections use adapter health, measured capacity and load. A pending TCP handshake gets a second path after 400 ms when available. The first successful connection carries application data. A successful alternative is remembered temporarily for that host and port.
 
-All four modes honor adapter health and successful TCP failover routes. Mode changes apply to new flows.
-An existing connection stays on the same adapter. Multiple concurrent download connections can use different adapters.
-The tray remembers the selected mode on restart. An explicit `-distribution` startup option takes precedence for that session.
-
-The tray shows probe diagnostics per adapter in all modes.
-
-Start a game session after selecting **Game mode** or set `-distribution game` when starting NetMerge.
-
-## Game diagnostics
-
-In Game mode, recent destination ICMP results are used when multiple adapters answer, or when one answers and another repeatedly misses.
-If the game destination does not respond on enough links, selection uses the general reachability probes.
-Route changes apply to new connections. The tray shows the selected link and probe source.
-
-The adaptive cap is directional. It estimates pressure from traffic NetMerge handles and cuts bulk traffic when
-a fresh probe shows increased latency. It recovers gradually after sustained good samples.
+With ZeroOmega using v2rayN at 127.0.0.1:10808, the local proxy handles browser requests. NetMerge can select the physical adapter for new outbound TCP connections to the remote proxy server. It cannot identify individual sites inside an encrypted multiplexed connection or move an established TCP session between public IP addresses.
 
 ### TCP destination failover
 
@@ -49,11 +25,11 @@ when another adapter is confirmed to work. Notices are rate-limited.
 This applies to new TCP connections. UDP and HTTP/3 use different reachability semantics. A TCP
 connection that succeeds but later returns an HTTP or TLS error is outside TCP connect failover.
 
-## Publish v1.2.5
+## Publish v1.3.0
 
 Extract the source ZIP and run `bash install-release.sh` in Git Bash with GitHub CLI installed.
 It targets `0fariid0/netmerge` and defaults to `$HOME/github-projects/netmerge` for the local checkout.
 Set `REPO` to override the local checkout path. The script pushes the branch and tag, then waits for GitHub Actions
 to build and publish the Windows x64 installer and portable ZIP.
 
-For local packaging, install Go 1.27 and Inno Setup 6 and run `scripts/build.ps1 -Version 1.2.5` with PowerShell.
+For local packaging, install Go 1.27 and Inno Setup 6 and run `scripts/build.ps1 -Version 1.3.0` with PowerShell.

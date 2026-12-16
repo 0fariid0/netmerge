@@ -55,6 +55,7 @@ type Slot struct {
 	limit                 atomic.Pointer[limitPair] // nil = unlimited; see limit.go
 
 	// guarded by Scheduler.mu
+	outbound        [2]map[*net.TCPConn]struct{}
 	order           uint64
 	quality         [2]linkQuality
 	probeSequence   [2]uint64
@@ -288,6 +289,7 @@ func (s *Scheduler) Update(nics []nics.Nic) {
 				changed = !old.ip6.Equal(na.ip6)
 			}
 			if changed {
+				found.closeOutbound(f)
 				found.state[f] = stateUnknown
 				found.quality[f] = linkQuality{}
 				found.lastProbe[f], found.downUntil[f] = time.Time{}, time.Time{}
@@ -304,6 +306,10 @@ func (s *Scheduler) Update(nics []nics.Nic) {
 	}
 	kept := s.slots[:0]
 	for _, sl := range s.slots {
+		if !sl.present {
+			sl.closeOutbound(Fam4)
+			sl.closeOutbound(Fam6)
+		}
 		if sl.present || sl.active.Load() > 0 {
 			kept = append(kept, sl)
 		}

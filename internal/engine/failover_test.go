@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"context"
+	"net"
 	"net/netip"
 	"testing"
 	"time"
@@ -68,5 +70,64 @@ func TestTCPFailoverRechecksBeforeExtendingPin(t *testing.T) {
 	s.rememberTCP(target, Fam4, []*Slot{a}, b, b.ip(Fam4))
 	if pin := s.tcpPins[target]; !pin.expires.Equal(now.Add(destinationRepeatTTL)) {
 		t.Fatal("recently confirmed repeated failure did not extend the preference")
+	}
+}
+
+func TestSlowHandshakeUsesAndRemembersOtherAdapter(t *testing.T) {
+	s := NewScheduler([]nics.Nic{nic("primary", "127.0.0.2", 10), nic("backup", "127.0.0.3", 1)})
+	a, b := s.slots[0], s.slots[1]
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	stopped := make(chan struct{})
+	client, peer := net.Pipe()
+	defer peer.Close()
+	dial := func(d *net.Dialer, ctx context.Context, network, addr string) (net.Conn, error) {
+		if d.LocalAddr.(*net.TCPAddr).IP.Equal(a.ip(Fam4)) {
+			<-ctx.Done()
+			close(stopped)
+			return nil, ctx.Err()
+		}
+		return client, nil
+	}
+	conn, sl, f, err := NewBalancer(s).dialTCP(ctx, "example.test", 443, dial, 5*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	defer s.ReleaseFor(sl, f)
+	if sl != b {
+		t.Fatal("slow primary selected")
+	}
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal("unused attempt still running")
+	}
+	if got := s.tcpPins[newTCPEndpoint("example.test", 443)].link; got != b {
+		t.Fatal("backup not remembered")
+	}
+}
+
+func TestRemovingAdapterClosesOnlyItsTUNConnections(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	first, second := nic("one", "127.0.0.1", 1), nic("two", "127.0.0.2", 1)
+	s := NewScheduler([]nics.Nic{first, second})
+	for _, sl := range s.slots {
+		conn, err := net.Dial("tcp4", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tcp := conn.(*net.TCPConn)
+		defer tcp.Close()
+		sl.outbound[Fam4] = map[*net.TCPConn]struct{}{tcp: {}}
+	}
+	a, b := s.slots[0], s.slots[1]
+	s.Update([]nics.Nic{second})
+	if len(a.outbound[Fam4]) != 0 || len(b.outbound[Fam4]) != 1 {
+		t.Fatal("wrong connections invalidated")
 	}
 }

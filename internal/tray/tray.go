@@ -62,21 +62,21 @@ type trayUI struct {
 	limitUnlim  [trayRows]*systray.MenuItem
 	limitPreset [trayRows][]*systray.MenuItem
 
-	header, toggleItem, v6Item, autoItem, signInItem *systray.MenuItem
-	versionItem                                      *systray.MenuItem
-	rows                                             []*systray.MenuItem
-	linkDetails                                      [trayRows]*systray.MenuItem
-	lastDetails                                      [trayRows]string
-	routeLine                                        *systray.MenuItem
-	totalLine                                        *systray.MenuItem
-	lastRouteText                                    string
-	lastTotalText                                    string
-	lastOn                                           *bool
-	lastHeader                                       string
-	lastTip                                          string
-	lastRows                                         [trayRows]string
-	lastErr                                          string
-	busyUntil                                        time.Time
+	header, toggleItem, v6Item, signInItem *systray.MenuItem
+	versionItem                            *systray.MenuItem
+	rows                                   []*systray.MenuItem
+	linkDetails                            [trayRows]*systray.MenuItem
+	lastDetails                            [trayRows]string
+	routeLine                              *systray.MenuItem
+	totalLine                              *systray.MenuItem
+	lastRouteText                          string
+	lastTotalText                          string
+	lastOn                                 *bool
+	lastHeader                             string
+	lastTip                                string
+	lastRows                               [trayRows]string
+	lastErr                                string
+	busyUntil                              time.Time
 }
 
 func (u *trayUI) onReady() {
@@ -130,47 +130,15 @@ func (u *trayUI) onReady() {
 	}
 	systray.AddSeparator()
 	u.v6Item = systray.AddMenuItemCheckbox("Use all adapters (IPv6 only if every adapter has it)", "Ticked: apps are pushed to IPv4 so every adapter is used. Unticked: IPv6 is allowed and funnels onto the adapters that have it.", u.bal.V6Mode() == engine.V6Auto)
-	u.autoItem = systray.AddMenuItemCheckbox("Pause when there is only one connection", "Pauses merging by itself when fewer than two connections have internet, and starts it again when a second one works. Pausing or starting by hand always wins.", u.ap.enabled)
-	distribution := systray.AddMenuItem("Connection distribution", "Applies to new TCP and UDP flows")
-	smart := distribution.AddSubMenuItemCheckbox("Smart (weighted)", "Balances new flows by download and upload capacity and current load", u.mode == "smart")
-	roundRobin := distribution.AddSubMenuItemCheckbox("Round robin", "Alternates new flows across available adapters", u.mode == "round-robin")
-	game := distribution.AddSubMenuItemCheckbox("Game mode", "Low-latency UDP path and automatic headroom for bulk traffic", u.mode == "game")
-	fast := distribution.AddSubMenuItemCheckbox("Fast download", "Favors the fastest download link until another link has useful spare capacity", u.mode == "fast-download")
-	modeItems := map[string]*systray.MenuItem{"smart": smart, "round-robin": roundRobin, "game": game, "fast-download": fast}
-	updateDistribution := func() {
-		title := u.text("Connection distribution", "حالت توزیع اتصال")
-		distribution.SetTitle(title + " (" + u.distributionLabel() + ")")
-	}
-	setMode := func(mode string) {
-		if err := state.SaveDistribution(u.stateDir, mode); err != nil {
-			u.lastErr = u.text("Could not save distribution mode", "ذخیرهٔ حالت توزیع ناموفق بود")
-			logx.Printf("save distribution: %v\n", err)
-			return
-		}
-		u.mode = mode
-		u.sched.SetDistribution(mode)
-		u.lastErr = ""
-		for name, item := range modeItems {
-			if name == mode {
-				item.Check()
-			} else {
-				item.Uncheck()
-			}
-		}
-		updateDistribution()
-	}
+	routing := systray.AddMenuItem("Automatic routing", "")
+	routing.Disable()
 	u.signInItem = systray.AddMenuItemCheckbox("Start at sign-in", "Starts net-merge when you sign in, with no password or admin prompt.", platform.AutostartEnabled())
 	u.toggleItem = systray.AddMenuItem("Start merging", "")
 	u.versionItem = systray.AddMenuItem(versionLabel(u.version), "The version of net-merge that is running (the same as net-merge version). Click to open the release page on GitHub.")
 	quit := systray.AddMenuItem("Quit", "Turns system-wide mode off and exits")
 	language := systray.AddMenuItem(u.text("فارسی", "English"), "")
 	localize(u.v6Item, "Use all adapters (IPv6 only if every adapter has it)", "استفاده از همهٔ شبکه‌ها (IPv6 در صورت پشتیبانی همه)")
-	localize(u.autoItem, "Pause when there is only one connection", "توقف خودکار با یک اتصال")
-	localize(smart, "Smart (weighted)", "هوشمند (وزنی)")
-	localize(roundRobin, "Round robin", "نوبتی")
-	localize(game, "Game mode", "حالت بازی")
-	localize(fast, "Fast download", "دانلود سریع")
-	updateDistribution()
+	localize(routing, "Automatic routing", "انتخاب خودکار بهترین مسیر")
 	localize(u.signInItem, "Start at sign-in", "شروع با ورود به ویندوز")
 	localize(quit, "Quit", "خروج")
 	localize(language, "فارسی", "English")
@@ -215,25 +183,9 @@ func (u *trayUI) onReady() {
 				for _, label := range labels {
 					label.item.SetTitle(u.text(label.english, label.persian))
 				}
-				updateDistribution()
 				u.lastOn = nil
 			case <-u.toggleItem.ClickedCh:
 				u.manual(!u.tun.IsOn())
-			case <-u.autoItem.ClickedCh:
-				if u.autoItem.Checked() {
-					u.autoItem.Uncheck()
-				} else {
-					u.autoItem.Check()
-				}
-				u.ap.setEnabled(u.autoItem.Checked(), u.tun.IsOn())
-			case <-smart.ClickedCh:
-				setMode("smart")
-			case <-roundRobin.ClickedCh:
-				setMode("round-robin")
-			case <-game.ClickedCh:
-				setMode("game")
-			case <-fast.ClickedCh:
-				setMode("fast-download")
 			case <-u.signInItem.ClickedCh:
 				on := !u.signInItem.Checked()
 				u.lastErr = ""
@@ -342,19 +294,6 @@ func (u *trayUI) setHeader(s string) {
 	if s != u.lastHeader {
 		u.header.SetTitle(s)
 		u.lastHeader = s
-	}
-}
-
-func (u *trayUI) distributionLabel() string {
-	switch u.mode {
-	case "round-robin":
-		return u.text("Round robin", "نوبتی")
-	case "game":
-		return u.text("Game mode", "حالت بازی")
-	case "fast-download":
-		return u.text("Fast download", "دانلود سریع")
-	default:
-		return u.text("Smart", "هوشمند")
 	}
 }
 

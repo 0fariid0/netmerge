@@ -139,7 +139,7 @@ func (c *common) boot(mode func() string) (*engine.Scheduler, *engine.Balancer, 
 		return nil, nil, err
 	}
 	if len(nics) == 0 {
-		return nil, nil, fmt.Errorf("no usable IPv4 adapters found (try: net-merge list)")
+		logx.Printf("waiting for a usable adapter")
 	}
 	sched := engine.NewScheduler(nics)
 	sched.SetAuto(c.auto && len(c.weights) == 0)

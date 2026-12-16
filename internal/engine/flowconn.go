@@ -58,7 +58,21 @@ func (c *slotConn) release() {
 
 func (c *slotConn) CloseRead() error  { c.release(); return c.TCPConn.CloseRead() }
 func (c *slotConn) CloseWrite() error { c.release(); return c.TCPConn.CloseWrite() }
-func (c *slotConn) Close() error      { c.release(); return c.TCPConn.Close() }
+func (c *slotConn) Close() error {
+	c.s.mu.Lock()
+	delete(c.sl.outbound[c.fam], c.TCPConn)
+	c.s.mu.Unlock()
+	c.release()
+	return c.TCPConn.Close()
+}
+
+// Called under Scheduler.mu when Windows removes an address or adapter.
+func (sl *Slot) closeOutbound(f Family) {
+	for conn := range sl.outbound[f] {
+		conn.Close()
+		delete(sl.outbound[f], conn)
+	}
+}
 
 // DialPinned is DialTCP for front-ends that hand the conn to someone else to pump.
 func (b *Balancer) DialPinned(ctx context.Context, host string, port int) (net.Conn, error) {
@@ -66,7 +80,20 @@ func (b *Balancer) DialPinned(ctx context.Context, host string, port int) (net.C
 	if err != nil {
 		return nil, err
 	}
-	return &slotConn{TCPConn: c.(*net.TCPConn), sl: sl, fam: f, s: b.S, activity: b.S.track(sl, f)}, nil
+	tcp := c.(*net.TCPConn)
+	b.S.mu.Lock()
+	if !sl.present || !tcp.LocalAddr().(*net.TCPAddr).IP.Equal(sl.ip(f)) {
+		b.S.mu.Unlock()
+		tcp.Close()
+		b.S.ReleaseFor(sl, f)
+		return nil, errors.New("adapter changed during TCP setup")
+	}
+	if sl.outbound[f] == nil {
+		sl.outbound[f] = make(map[*net.TCPConn]struct{})
+	}
+	sl.outbound[f][tcp] = struct{}{}
+	b.S.mu.Unlock()
+	return &slotConn{TCPConn: tcp, sl: sl, fam: f, s: b.S, activity: b.S.track(sl, f)}, nil
 }
 
 type slotPacketConn struct {

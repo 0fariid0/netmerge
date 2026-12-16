@@ -22,7 +22,7 @@ func cmdTray(args []string) {
 	c.register(fs)
 	hidden := fs.Bool("hidden", true, "hide the console window of the elevated process")
 	startOff := fs.Bool("off", false, "start with system-wide mode OFF (default: ON)")
-	autoPause := fs.Bool("auto-pause", true, "pause by itself when fewer than two connections work, and resume when two do (pausing by hand always wins)")
+	fs.Bool("auto-pause", false, "pause by itself when fewer than two connections work, and resume when two do (pausing by hand always wins)")
 	fs.Parse(args)
 
 	if !platform.IsAdmin() {
@@ -53,19 +53,7 @@ func cmdTray(args []string) {
 		die(err)
 	}
 
-	explicitDistribution := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "distribution" {
-			explicitDistribution = true
-		}
-	})
-	if !explicitDistribution {
-		if saved, err := state.LoadDistribution(c.stateDir); err != nil {
-			logx.Printf("warning: %v (using default distribution)\n", err)
-		} else if saved != "" {
-			c.distribution = saved
-		}
-	}
+	c.distribution = "smart"
 
 	t := tun.New(nil)
 	t.MTU = c.mtu
@@ -103,5 +91,5 @@ func cmdTray(args []string) {
 		state.Clear(c.stateDir)
 		os.Exit(0)
 	}()
-	tray.Run(t, sched, bal, c.stateDir, version, !*startOff, *autoPause, c.distribution, ready)
+	tray.Run(t, sched, bal, c.stateDir, version, !*startOff, false, c.distribution, ready)
 }

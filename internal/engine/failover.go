@@ -72,7 +72,7 @@ func (s *Scheduler) rememberTCP(endpoint tcpEndpoint, f Family, failed []*Slot, 
 		ttl = destinationRepeatTTL
 	}
 	s.tcpPins[endpoint] = tcpPin{link: working, source: source, expires: now.Add(ttl)}
-	if s.routeFailovers != nil {
+	if s.routeFailovers != nil && len(failed) > 0 {
 		names := make([]string, 0, len(failed))
 		for _, link := range failed {
 			names = append(names, link.Name)

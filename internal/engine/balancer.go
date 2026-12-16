@@ -133,6 +133,10 @@ func classify(err error) dialClass {
 // DialTCP connects to host:port over one NIC, retrying another adapter after a retryable failure.
 // On success the caller owns the returned slot and must Relay or Release it.
 func (b *Balancer) DialTCP(ctx context.Context, host string, port int) (net.Conn, *Slot, Family, error) {
+	return b.dialTCP(ctx, host, port, (*net.Dialer).DialContext, 400*time.Millisecond)
+}
+
+func (b *Balancer) dialTCP(ctx context.Context, host string, port int, dial func(*net.Dialer, context.Context, string, string) (net.Conn, error), delay time.Duration) (net.Conn, *Slot, Family, error) {
 	// The destination's family decides which NIC address is used; a host name stays IPv4.
 	f, network := Fam4, "tcp4"
 	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
@@ -146,43 +150,80 @@ func (b *Balancer) DialTCP(ctx context.Context, host string, port int) (net.Conn
 	if f == Fam6 {
 		rep, lastErr = repNetUnreachable, errors.New("no usable IPv6 adapter")
 	}
-	for {
-		sl := b.S.acquireRoute(f, tried, false, netip.Addr{}, endpoint)
-		if sl == nil {
-			return nil, nil, f, &dialError{rep: rep, err: lastErr}
-		}
-		tried[sl.key] = struct{}{}
-		source := sl.ip(f)
-		if source == nil {
-			b.S.ReleaseFor(sl, f)
-			lastErr = errors.New("adapter address changed while opening the connection")
-			rep = repNetUnreachable
-			continue
-		}
-		d := net.Dialer{
-			LocalAddr: &net.TCPAddr{IP: source},              // binding the source IP pins the flow to this NIC
-			Control:   nics.ForceEgress(sl.Index, f == Fam6), // and this forces egress even if the TUN's routes match
-			Timeout:   b.ConnectTimeout,
-			KeepAlive: 30 * time.Second,
-		}
-		conn, err := d.DialContext(ctx, network, net.JoinHostPort(host, strconv.Itoa(port)))
-		if err == nil {
-			if len(failed) > 0 {
-				b.S.rememberTCP(endpoint, f, failed, sl, source)
-			}
-			return conn, sl, f, nil
-		}
-		b.S.ReleaseFor(sl, f)
-		c := classify(err)
-		if c.linkDown {
-			b.S.Fail(sl, f, b.FailCooldown)
-		}
-		rep, lastErr = c.rep, err
-		if !c.retry || ctx.Err() != nil {
-			return nil, nil, f, &dialError{rep: rep, err: err}
-		}
-		failed = append(failed, sl)
+	type attempt struct {
+		conn   net.Conn
+		link   *Slot
+		source net.IP
+		err    error
 	}
+	dialCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan attempt)
+	active := 0
+	var primary *Slot
+	start := func() bool {
+		link := b.S.acquireRoute(f, tried, false, netip.Addr{}, endpoint)
+		if link == nil {
+			return false
+		}
+		tried[link.key] = struct{}{}
+		if primary == nil {
+			primary = link
+		}
+		active++
+		source := link.ip(f)
+		go func() {
+			var conn net.Conn
+			var err error
+			if source == nil {
+				err = syscall.EADDRNOTAVAIL
+			} else {
+				d := net.Dialer{LocalAddr: &net.TCPAddr{IP: source}, Control: nics.ForceEgress(link.Index, f == Fam6), Timeout: b.ConnectTimeout, KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 15 * time.Second, Interval: 5 * time.Second, Count: 3}}
+				conn, err = dial(&d, dialCtx, network, net.JoinHostPort(host, strconv.Itoa(port)))
+			}
+			select {
+			case results <- attempt{conn, link, source, err}:
+			case <-dialCtx.Done():
+				if conn != nil {
+					conn.Close()
+				}
+				b.S.ReleaseFor(link, f)
+			}
+		}()
+		return true
+	}
+	start()
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	for active > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, nil, f, &dialError{rep: repFailure, err: ctx.Err()}
+		case <-timer.C:
+			if active < 2 {
+				start()
+			}
+		case r := <-results:
+			active--
+			if r.err == nil {
+				if len(failed) > 0 || r.link != primary {
+					b.S.rememberTCP(endpoint, f, failed, r.link, r.source)
+				}
+				return r.conn, r.link, f, nil
+			}
+			b.S.ReleaseFor(r.link, f)
+			c := classify(r.err)
+			if c.linkDown {
+				b.S.Fail(r.link, f, b.FailCooldown)
+			}
+			rep, lastErr = c.rep, r.err
+			if c.retry && ctx.Err() == nil {
+				failed = append(failed, r.link)
+				start()
+			}
+		}
+	}
+	return nil, nil, f, &dialError{rep: rep, err: lastErr}
 }
 
 type dialError struct {
