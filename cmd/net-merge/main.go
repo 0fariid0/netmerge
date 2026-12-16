@@ -74,7 +74,7 @@ func (c *common) register(fs *flag.FlagSet) {
 	c.weights = weightFlags{}
 	fs.StringVar(&c.include, "include", "", "comma-separated adapter names to use (default: all non-virtual)")
 	fs.Var(c.weights, "weight", `fixed adapter weight, repeatable: -weight "Wi-Fi=3"`)
-	fs.DurationVar(&c.rescan, "rescan", 3*time.Second, "adapter re-scan interval")
+	fs.DurationVar(&c.rescan, "rescan", time.Second, "adapter re-scan interval")
 	fs.DurationVar(&c.stats, "stats", 5*time.Second, "stats print interval (0 = off)")
 	fs.StringVar(&c.distribution, "distribution", "smart", "smart: weighted balancing; round-robin: alternate new flows; game: prefer low-latency UDP; fast-download: favor download capacity")
 	fs.BoolVar(&c.auto, "auto-weight", true, "weight adapters by measured throughput (off when -weight is given)")

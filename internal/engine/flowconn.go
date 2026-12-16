@@ -68,6 +68,10 @@ func (c *slotConn) Close() error {
 
 // Called under Scheduler.mu when Windows removes an address or adapter.
 func (sl *Slot) closeOutbound(f Family) {
+	for pc := range sl.udpOutbound[f] {
+		pc.Close()
+		delete(sl.udpOutbound[f], pc)
+	}
 	for conn := range sl.outbound[f] {
 		conn.Close()
 		delete(sl.outbound[f], conn)
@@ -138,6 +142,9 @@ func (c *slotPacketConn) WriteTo(p []byte, a net.Addr) (int, error) {
 func (c *slotPacketConn) Close() error {
 	err := c.PacketConn.Close()
 	c.once.Do(func() {
+		c.scheduler.mu.Lock()
+		delete(c.sl.udpOutbound[c.fam], c.PacketConn)
+		c.scheduler.mu.Unlock()
 		c.scheduler.untrack(c.sl, c.fam, c.activity)
 		c.scheduler.ReleaseFor(c.sl, c.fam)
 	})
@@ -166,7 +173,12 @@ func (b *Balancer) ListenUDP(ctx context.Context, f Family, dstPort uint16, dst 
 		}
 		tried[sl.key] = struct{}{}
 		lc := net.ListenConfig{Control: nics.ForceEgress(sl.Index, f == Fam6)}
-		pc, err := lc.ListenPacket(ctx, network, net.JoinHostPort(sl.ip(f).String(), "0"))
+		source := sl.ip(f)
+		if source == nil {
+			b.S.ReleaseFor(sl, f)
+			continue
+		}
+		pc, err := lc.ListenPacket(ctx, network, net.JoinHostPort(source.String(), "0"))
 		if err != nil {
 			b.S.ReleaseFor(sl, f)
 			if classify(err).linkDown {
@@ -175,6 +187,18 @@ func (b *Balancer) ListenUDP(ctx context.Context, f Family, dstPort uint16, dst 
 			lastErr = err
 			continue
 		}
+		b.S.mu.Lock()
+		if !sl.present || !source.Equal(sl.ip(f)) {
+			b.S.mu.Unlock()
+			pc.Close()
+			b.S.ReleaseFor(sl, f)
+			continue
+		}
+		if sl.udpOutbound[f] == nil {
+			sl.udpOutbound[f] = make(map[net.PacketConn]struct{})
+		}
+		sl.udpOutbound[f][pc] = struct{}{}
+		b.S.mu.Unlock()
 		return &slotPacketConn{PacketConn: pc, sl: sl, fam: f, latencySensitive: latencySensitive,
 			scheduler: b.S, activity: b.S.track(sl, f)}, nil
 	}

@@ -5,6 +5,11 @@ entry here before pushing a version tag.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-17
+
+- Scan adapters every second and close TCP and UDP sockets on a removed link. Check Internet reachability more frequently.
+- Share new connections across healthy links using capacity and current load, including repeated short connections to the same endpoint.
+
 ## [1.3.0] - 2026-12-17
 
 - One automatic Windows tray policy balances capacity and load and keeps routing with a single adapter.

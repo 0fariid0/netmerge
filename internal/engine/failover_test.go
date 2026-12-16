@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"testing"
@@ -129,5 +130,26 @@ func TestRemovingAdapterClosesOnlyItsTUNConnections(t *testing.T) {
 	s.Update([]nics.Nic{second})
 	if len(a.outbound[Fam4]) != 0 || len(b.outbound[Fam4]) != 1 {
 		t.Fatal("wrong connections invalidated")
+	}
+}
+
+func TestAdapterRemovalUnblocksUDPReader(t *testing.T) {
+	s := NewScheduler([]nics.Nic{nic("adapter", "127.0.0.1", 1)})
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	s.slots[0].udpOutbound[Fam4] = map[net.PacketConn]struct{}{pc: {}}
+	done := make(chan error, 1)
+	go func() { var packet [1]byte; _, _, err := pc.ReadFrom(packet[:]); done <- err }()
+	s.Update(nil)
+	select {
+	case err := <-done:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("unexpected read result: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("reader still blocked after adapter removal")
 	}
 }

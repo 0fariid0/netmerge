@@ -219,3 +219,9 @@ func (sl *Slot) transferLoad(direction int) float64 {
 	}
 	return max(sl.linkRateIn, sl.rateIn[Fam4]+sl.rateIn[Fam6])
 }
+
+// Retain a positive share for every eligible adapter and reduce its share
+// while existing transfers occupy it.
+func (sl *Slot) flowShare(f Family, p trafficProfile) float64 {
+	return max(0.01, p.share(sl, f)) / (1 + math.Log1p(float64(sl.busy(f))))
+}

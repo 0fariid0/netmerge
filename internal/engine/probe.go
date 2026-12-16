@@ -15,8 +15,8 @@ var probeTargets = [2][]string{
 
 const (
 	probeTimeout   = 2 * time.Second
-	probeEveryUp   = 15 * time.Second
-	probeEveryDown = 4 * time.Second
+	probeEveryUp   = 3 * time.Second
+	probeEveryDown = 2 * time.Second
 )
 
 func probe(sl *Slot, f Family) bool {
@@ -65,6 +65,7 @@ func (s *Scheduler) RunProbes(stop <-chan struct{}) {
 		for _, j := range s.probeDue() {
 			go func() {
 				defer j.sl.probing[j.f].Store(false)
+				received := j.sl.bytesIn[j.f].Load()
 				rtt, target, ok := measureProbe(j.sl, j.f, j.ip)
 				s.mu.Lock()
 				defer s.mu.Unlock()
@@ -83,7 +84,10 @@ func (s *Scheduler) RunProbes(stop <-chan struct{}) {
 				j.sl.probeSequence[j.f]++
 				if ok {
 					j.sl.state[j.f], j.sl.downUntil[j.f] = stateUp, time.Time{}
-				} else if !s.game || j.sl.state[j.f] != stateUp || j.sl.quality[j.f].failStreak >= 2 {
+				} else if received == j.sl.bytesIn[j.f].Load() && (j.sl.state[j.f] != stateUp || quality.failStreak >= 2) {
+					if j.sl.state[j.f] == stateUp {
+						j.sl.closeOutbound(j.f)
+					}
 					j.sl.state[j.f] = stateDown
 				}
 			}()

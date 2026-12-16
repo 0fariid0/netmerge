@@ -130,7 +130,7 @@ func (u *trayUI) onReady() {
 	}
 	systray.AddSeparator()
 	u.v6Item = systray.AddMenuItemCheckbox("Use all adapters (IPv6 only if every adapter has it)", "Ticked: apps are pushed to IPv4 so every adapter is used. Unticked: IPv6 is allowed and funnels onto the adapters that have it.", u.bal.V6Mode() == engine.V6Auto)
-	routing := systray.AddMenuItem("Automatic routing", "")
+	routing := systray.AddMenuItem("Automatic weighted sharing", "")
 	routing.Disable()
 	u.signInItem = systray.AddMenuItemCheckbox("Start at sign-in", "Starts net-merge when you sign in, with no password or admin prompt.", platform.AutostartEnabled())
 	u.toggleItem = systray.AddMenuItem("Start merging", "")
@@ -138,7 +138,7 @@ func (u *trayUI) onReady() {
 	quit := systray.AddMenuItem("Quit", "Turns system-wide mode off and exits")
 	language := systray.AddMenuItem(u.text("فارسی", "English"), "")
 	localize(u.v6Item, "Use all adapters (IPv6 only if every adapter has it)", "استفاده از همهٔ شبکه‌ها (IPv6 در صورت پشتیبانی همه)")
-	localize(routing, "Automatic routing", "انتخاب خودکار بهترین مسیر")
+	localize(routing, "Automatic weighted sharing", "تقسیم خودکار بر اساس سرعت")
 	localize(u.signInItem, "Start at sign-in", "شروع با ورود به ویندوز")
 	localize(quit, "Quit", "خروج")
 	localize(language, "فارسی", "English")

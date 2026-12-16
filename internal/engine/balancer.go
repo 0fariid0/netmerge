@@ -178,7 +178,7 @@ func (b *Balancer) dialTCP(ctx context.Context, host string, port int, dial func
 			if source == nil {
 				err = syscall.EADDRNOTAVAIL
 			} else {
-				d := net.Dialer{LocalAddr: &net.TCPAddr{IP: source}, Control: nics.ForceEgress(link.Index, f == Fam6), Timeout: b.ConnectTimeout, KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 15 * time.Second, Interval: 5 * time.Second, Count: 3}}
+				d := net.Dialer{LocalAddr: &net.TCPAddr{IP: source}, Control: nics.ForceEgress(link.Index, f == Fam6), Timeout: b.ConnectTimeout, KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 6 * time.Second, Interval: 2 * time.Second, Count: 3}}
 				conn, err = dial(&d, dialCtx, network, net.JoinHostPort(host, strconv.Itoa(port)))
 			}
 			select {

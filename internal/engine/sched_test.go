@@ -3,6 +3,7 @@ package engine
 import (
 	"math"
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -71,19 +72,35 @@ func TestAutoIgnoresIdleSockets(t *testing.T) {
 	}
 }
 
-func TestAutoDoesNotForceSlowLinkAfterIdle(t *testing.T) {
-	s := NewScheduler([]nics.Nic{nic("A", "10.0.0.1", 1), nic("B", "10.0.0.2", 1)})
+func TestAutomaticSharesSequentialFlowsToSameProxy(t *testing.T) {
+	s := NewScheduler([]nics.Nic{nic("USB", "127.0.0.2", 1), nic("Wi-Fi", "127.0.0.3", 1)})
 	s.SetAuto(true)
-	clock := time.Unix(1000, 0)
-	s.now = func() time.Time { return clock }
 	a, b := s.slots[0], s.slots[1]
-	b.weight[Fam4] = 0.05
-	for range 24 {
-		clock = clock.Add(5 * time.Second)
-		if got := s.Acquire(nil); got != a {
-			t.Fatal("elapsed time overrode weighted scheduling")
+	a.capacity[Fam4][0].estimate = 80 * bytesPerMbit
+	b.capacity[Fam4][0].estimate = 20 * bytesPerMbit
+	target := newTCPEndpoint("proxy.example", 443)
+	count := func(n int) int {
+		onUSB := 0
+		for range n {
+			sl := s.acquireRoute(Fam4, nil, false, netip.Addr{}, target)
+			if sl == a {
+				onUSB++
+			}
+			s.Release(sl)
 		}
-		s.Release(a)
+		return onUSB
+	}
+	if got := count(100); got != 80 {
+		t.Fatalf("USB received %d of 100", got)
+	}
+	s.SetState(a, Fam4, false)
+	s.SetState(b, Fam4, true)
+	if count(20) != 0 {
+		t.Fatal("down link received traffic")
+	}
+	s.SetState(a, Fam4, true)
+	if got := count(100); got != 80 {
+		t.Fatalf("recovered USB received %d", got)
 	}
 }
 

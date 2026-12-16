@@ -55,7 +55,9 @@ type Slot struct {
 	limit                 atomic.Pointer[limitPair] // nil = unlimited; see limit.go
 
 	// guarded by Scheduler.mu
+	udpOutbound     [2]map[net.PacketConn]struct{}
 	outbound        [2]map[*net.TCPConn]struct{}
+	shareCredit     [2]float64
 	order           uint64
 	quality         [2]linkQuality
 	probeSequence   [2]uint64
@@ -289,6 +291,7 @@ func (s *Scheduler) Update(nics []nics.Nic) {
 				changed = !old.ip6.Equal(na.ip6)
 			}
 			if changed {
+				found.shareCredit[f] = 0
 				found.closeOutbound(f)
 				found.state[f] = stateUnknown
 				found.quality[f] = linkQuality{}
@@ -307,6 +310,7 @@ func (s *Scheduler) Update(nics []nics.Nic) {
 	kept := s.slots[:0]
 	for _, sl := range s.slots {
 		if !sl.present {
+			sl.shareCredit = [2]float64{}
 			sl.closeOutbound(Fam4)
 			sl.closeOutbound(Fam6)
 		}
@@ -573,6 +577,22 @@ func (s *Scheduler) acquireRoute(f Family, skip map[string]struct{}, latencySens
 		best = chooseFastDownload(pool, f, now, len(skip) == 0 && s.downloadChoices[f]%8 == 0)
 		best.fastPicks[f]++
 	}
+	// Account across completed connections as well as concurrent ones. Retries
+	// and confirmed destination pins do not consume ordinary scheduling turns.
+	if best == nil && s.auto && !s.game && len(skip) == 0 && len(pool) > 1 {
+		profile := measureDemand(pool, f)
+		var total float64
+		for _, sl := range pool {
+			total += sl.flowShare(f, profile)
+		}
+		for _, sl := range pool {
+			sl.shareCredit[f] += sl.flowShare(f, profile) / total
+			if best == nil || sl.shareCredit[f] > best.shareCredit[f] {
+				best = sl
+			}
+		}
+		best.shareCredit[f]--
+	}
 	if best == nil {
 		profile := trafficProfile{}
 		if s.auto || s.game {
@@ -665,6 +685,7 @@ func (s *Scheduler) SetState(sl *Slot, f Family, up bool) {
 func (s *Scheduler) Fail(sl *Slot, f Family, cooldown time.Duration) {
 	s.mu.Lock()
 	sl.downUntil[f] = s.now().Add(cooldown)
+	sl.closeOutbound(f)
 	s.mu.Unlock()
 	sl.failed.Add(1)
 }
