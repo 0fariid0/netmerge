@@ -74,7 +74,7 @@ func TestTCPFailoverRechecksBeforeExtendingPin(t *testing.T) {
 	}
 }
 
-func TestSlowHandshakeUsesAndRemembersOtherAdapter(t *testing.T) {
+func TestSlowHandshakeUsesOtherAdapterWithoutPinningProxy(t *testing.T) {
 	s := NewScheduler([]nics.Nic{nic("primary", "127.0.0.2", 10), nic("backup", "127.0.0.3", 1)})
 	a, b := s.slots[0], s.slots[1]
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -104,8 +104,8 @@ func TestSlowHandshakeUsesAndRemembersOtherAdapter(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("unused attempt still running")
 	}
-	if got := s.tcpPins[newTCPEndpoint("example.test", 443)].link; got != b {
-		t.Fatal("backup not remembered")
+	if _, pinned := s.tcpPins[newTCPEndpoint("example.test", 443)]; pinned {
+		t.Fatal("handshake latency alone pinned every new proxy connection")
 	}
 }
 

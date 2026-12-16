@@ -5,6 +5,11 @@ entry here before pushing a version tag.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-17
+
+- Keep sharing new proxy connections after a slow TCP handshake. Destination failover pins require an observed connection error.
+- Account for active upload demand before upload-capacity estimates exist.
+
 ## [1.3.1] - 2026-12-17
 
 - Scan adapters every second and close TCP and UDP sockets on a removed link. Check Internet reachability more frequently.

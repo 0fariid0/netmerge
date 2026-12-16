@@ -99,10 +99,11 @@ func measureDemand(pool []*Slot, f Family) trafficProfile {
 		traffic[1] += sl.rateOut[f]
 	}
 	for i, rate := range traffic {
-		if p.maximum[i] > 0 {
-			// A small floor favors the relevant direction without letting an
-			// idle or ACK-only direction dominate new connections.
-			p.mix[i] = max(minMeasuredPeak, rate)
+		if traffic[0]+traffic[1] >= minMeasuredPeak {
+			p.mix[i] = rate
+		} else if p.maximum[i] > 0 {
+			// When idle, both measured directions inform the first choice.
+			p.mix[i] = minMeasuredPeak
 		}
 	}
 	return p
@@ -122,6 +123,12 @@ func (p trafficProfile) share(sl *Slot, f Family) float64 {
 	var score float64
 	for i, mix := range p.mix {
 		if mix == 0 {
+			continue
+		}
+		if p.maximum[i] == 0 {
+			// Traffic already shows demand in this direction. Give both links
+			// sampling opportunities until their directional capacity is known.
+			score += mix
 			continue
 		}
 		capacity := sl.measuredCapacity(f, i)

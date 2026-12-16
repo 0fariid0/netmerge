@@ -181,3 +181,30 @@ func TestFastDownloadWithoutMeasurementsSamplesOtherLinks(t *testing.T) {
 		s.Release(got)
 	}
 }
+
+func TestUploadStartsBeforeCapacityIsLearned(t *testing.T) {
+	s := NewScheduler([]nics.Nic{nic("Ethernet", "127.0.0.2", 1), nic("Wi-Fi", "127.0.0.3", 1)})
+	s.SetAuto(true)
+	a, b := s.slots[0], s.slots[1]
+	a.capacity[Fam4][0].estimate = 2 * bytesPerMbit
+	b.capacity[Fam4][0].estimate = 100 * bytesPerMbit
+	b.rateOut[Fam4] = bytesPerMbit
+	p := measureDemand(s.slots, Fam4)
+	if p.share(a, Fam4) < 0.6*p.share(b, Fam4) {
+		t.Fatal("unmeasured upload was routed by download history")
+	}
+	a.capacity[Fam4][1].estimate = 20 * bytesPerMbit
+	b.capacity[Fam4][1].estimate = bytesPerMbit
+	b.rateOut[Fam4] = 0.9 * bytesPerMbit
+	count := 0
+	for range 100 {
+		sl := s.Acquire(nil)
+		if sl == a {
+			count++
+		}
+		s.Release(sl)
+	}
+	if count < 75 || count == 100 {
+		t.Fatalf("unexpected fast-upload share %d", count)
+	}
+}

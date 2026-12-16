@@ -160,16 +160,12 @@ func (b *Balancer) dialTCP(ctx context.Context, host string, port int, dial func
 	defer cancel()
 	results := make(chan attempt)
 	active := 0
-	var primary *Slot
 	start := func() bool {
 		link := b.S.acquireRoute(f, tried, false, netip.Addr{}, endpoint)
 		if link == nil {
 			return false
 		}
 		tried[link.key] = struct{}{}
-		if primary == nil {
-			primary = link
-		}
 		active++
 		source := link.ip(f)
 		go func() {
@@ -206,7 +202,7 @@ func (b *Balancer) dialTCP(ctx context.Context, host string, port int, dial func
 		case r := <-results:
 			active--
 			if r.err == nil {
-				if len(failed) > 0 || r.link != primary {
+				if len(failed) > 0 {
 					b.S.rememberTCP(endpoint, f, failed, r.link, r.source)
 				}
 				return r.conn, r.link, f, nil
